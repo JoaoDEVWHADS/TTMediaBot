@@ -422,11 +422,17 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       if (!format.url) {
         throw new Error('decipher returned an empty stream URL');
       }
-      if (!info.basic_info?.is_live) {
+      const isLive = Boolean(info.basic_info?.is_live || info.basic_info?.is_live_content);
+      if (isLive && !info.streaming_data?.hls_manifest_url) {
+        // Without the HLS manifest this client only offers a few-second
+        // segment; fail it so the next client can provide the manifest.
+        throw new Error('live stream without HLS manifest');
+      }
+      if (!isLive) {
         await validateStreamUrl(format.url, clientUserAgent(client));
       }
 
-      console.log(`[youtube-bridge] resolved ${videoId} with client=${client} itag=${format.itag} elapsed_ms=${Math.round(performance.now() - clientStartedAt)}`);
+      console.log(`[youtube-bridge] resolved ${videoId} with client=${client} itag=${format.itag} live=${isLive} hls=${Boolean(info.streaming_data?.hls_manifest_url)} elapsed_ms=${Math.round(performance.now() - clientStartedAt)}`);
       return { info, format, client };
     } catch (error) {
       const message = error?.message || String(error);
@@ -500,14 +506,13 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
   // and the bot skips to the next track. Hand mpv the HLS manifest instead
   // and let it follow the live segments; it must not go through the
   // fixed-size range proxy either.
-  const hlsManifest = info.basic_info?.is_live
-    ? info.streaming_data?.hls_manifest_url
-    : null;
+  const isLive = Boolean(info.basic_info?.is_live || info.basic_info?.is_live_content);
+  const hlsManifest = isLive ? info.streaming_data?.hls_manifest_url : null;
   return {
     ...metadata,
     ...formatPayload(format),
     url: hlsManifest || streamProxyUrl(format, client),
-    is_live: Boolean(info.basic_info?.is_live),
+    is_live: isLive,
     client,
     format: 'mp3',
     http_headers: { 'User-Agent': clientUserAgent(client) }
