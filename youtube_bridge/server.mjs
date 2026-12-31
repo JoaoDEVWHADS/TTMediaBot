@@ -27,6 +27,22 @@ function clientUserAgent(client) {
   return CLIENT_USER_AGENTS[client] || USER_AGENT;
 }
 
+// The player cannot open googlevideo URLs directly anymore (open-ended
+// range requests get HTTP 403), so hand it the bridge's own /stream proxy,
+// which fetches the media in bounded ranges. The proxy address is the one
+// the bot already uses to reach the bridge.
+const STREAM_BASE_URL = (process.env.YOUTUBE_BRIDGE_PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/$/, '');
+
+function streamProxyUrl(format, client) {
+  const params = new URLSearchParams({
+    u: Buffer.from(format.url, 'utf8').toString('base64url'),
+    client,
+    len: String(format.content_length || ''),
+    mime: String(format.mime_type || '').split(';')[0]
+  });
+  return `${STREAM_BASE_URL}/stream?${params}`;
+}
+
 // YouTube.js 18 requires an evaluator to decipher player signatures/nsig.
 Platform.shim.eval = async (data) => new Function(data.output)();
 
@@ -482,6 +498,7 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
   return {
     ...metadata,
     ...formatPayload(format),
+    url: streamProxyUrl(format, client),
     client,
     format: 'mp3',
     http_headers: { 'User-Agent': clientUserAgent(client) }
