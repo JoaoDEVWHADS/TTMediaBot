@@ -50,3 +50,30 @@ export function isGoogleVideoUrl(value) {
     return false;
   }
 }
+
+// Pick the audio-only rendition from an HLS master playlist. YouTube live
+// masters list muxed audio+video variants plus an audio-only one (itag 140);
+// handing mpv the master makes it probe every variant, while the audio
+// playlist alone loads straight away. Returns an absolute URL or null.
+export function pickHlsAudioVariant(manifestText, manifestUrl) {
+  const lines = String(manifestText || '').split(/\r?\n/);
+  let best = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/.test(line)) {
+      const uri = /URI="([^"]+)"/.exec(line)?.[1];
+      if (uri) return new URL(uri, manifestUrl).toString();
+    }
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const codecs = /CODECS="([^"]*)"/.exec(line)?.[1] || '';
+      const bandwidth = Number(/BANDWIDTH=(\d+)/.exec(line)?.[1] || 0);
+      const uri = lines.slice(i + 1).find((next) => next.trim() && !next.startsWith('#'))?.trim();
+      if (!uri) continue;
+      const audioOnly = /(^|,)\s*mp4a/.test(codecs) && !/(avc|vp0?9|av01|hev|hvc)/.test(codecs);
+      if (audioOnly && (!best || bandwidth > best.bandwidth)) {
+        best = { uri, bandwidth };
+      }
+    }
+  }
+  return best ? new URL(best.uri, manifestUrl).toString() : null;
+}

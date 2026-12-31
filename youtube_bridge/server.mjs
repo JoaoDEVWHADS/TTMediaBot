@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
-import { chunkRanges, isGoogleVideoUrl, parseByteRange } from './stream.mjs';
+import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
 
 const HOST = process.env.YOUTUBE_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.YOUTUBE_BRIDGE_PORT || 4417);
@@ -507,7 +507,24 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
   // and let it follow the live segments; it must not go through the
   // fixed-size range proxy either.
   const isLive = Boolean(info.basic_info?.is_live || info.basic_info?.is_live_content);
-  const hlsManifest = isLive ? info.streaming_data?.hls_manifest_url : null;
+  let hlsManifest = isLive ? info.streaming_data?.hls_manifest_url : null;
+  if (hlsManifest) {
+    // mpv stalls probing the master playlist's muxed variants; resolve the
+    // audio-only rendition here and hand it that playlist directly.
+    try {
+      const response = await fetch(hlsManifest, {
+        headers: { 'User-Agent': clientUserAgent(client) },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (response.ok) {
+        const audioVariant = pickHlsAudioVariant(await response.text(), hlsManifest);
+        console.log(`[youtube-bridge] live ${videoId} hls audio variant=${Boolean(audioVariant)}`);
+        if (audioVariant) hlsManifest = audioVariant;
+      }
+    } catch (error) {
+      console.warn(`[youtube-bridge] live ${videoId} hls manifest fetch failed: ${error?.message || error}`);
+    }
+  }
   return {
     ...metadata,
     ...formatPayload(format),
