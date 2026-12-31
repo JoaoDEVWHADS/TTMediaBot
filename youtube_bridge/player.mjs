@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 // same request works elsewhere. Building the context from scratch per
 // device client keeps every field deliberate.
 
-export const DEVICE_CLIENTS = {
+export const MANUAL_CLIENTS = {
   IOS: {
     clientName: 'iOS',
     clientNameId: '5',
@@ -31,12 +31,38 @@ export const DEVICE_CLIENTS = {
     osVersion: '26.5.23O471',
     platform: 'MOBILE',
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+  },
+  MWEB: {
+    clientName: 'MWEB',
+    clientNameId: '2',
+    clientVersion: '2.20260205.04.01',
+    platform: 'MOBILE',
+    clientFormFactor: 'SMALL_FORM_FACTOR',
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1'
+  },
+  YTMUSIC: {
+    clientName: 'WEB_REMIX',
+    clientNameId: '67',
+    // Version observed in a real music.youtube.com player request.
+    clientVersion: '1.20261213.16.00',
+    platform: 'DESKTOP',
+    origin: 'https://music.youtube.com',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
+  },
+  TV_EMBEDDED: {
+    clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+    clientNameId: '85',
+    clientVersion: '2.0',
+    platform: 'TV',
+    clientScreen: 'EMBED',
+    thirdParty: { embedUrl: 'https://www.youtube.com' },
+    userAgent: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version'
   }
 };
 
 export function buildPlayerPayload(videoId, client, { visitorData, signatureTimestamp, poToken } = {}) {
-  const profile = DEVICE_CLIENTS[client];
-  if (!profile) throw new Error(`Unsupported device client: ${client}`);
+  const profile = MANUAL_CLIENTS[client];
+  if (!profile) throw new Error(`Unsupported manual client: ${client}`);
   const payload = {
     videoId,
     racyCheckOk: true,
@@ -45,18 +71,21 @@ export function buildPlayerPayload(videoId, client, { visitorData, signatureTime
       client: {
         clientName: profile.clientName,
         clientVersion: profile.clientVersion,
-        deviceMake: profile.deviceMake,
-        deviceModel: profile.deviceModel,
-        osName: profile.osName,
-        osVersion: profile.osVersion,
+        ...(profile.deviceMake ? { deviceMake: profile.deviceMake } : {}),
+        ...(profile.deviceModel ? { deviceModel: profile.deviceModel } : {}),
+        ...(profile.osName ? { osName: profile.osName } : {}),
+        ...(profile.osVersion ? { osVersion: profile.osVersion } : {}),
         platform: profile.platform,
+        ...(profile.clientFormFactor ? { clientFormFactor: profile.clientFormFactor } : {}),
+        ...(profile.clientScreen ? { clientScreen: profile.clientScreen } : {}),
         hl: 'en',
         gl: 'US',
         utcOffsetMinutes: 0,
         ...(visitorData ? { visitorData } : {})
       },
       user: { lockedSafetyMode: false },
-      request: { useSsl: true }
+      request: { useSsl: true },
+      ...(profile.thirdParty ? { thirdParty: profile.thirdParty } : {})
     },
     playbackContext: {
       contentPlaybackContext: {
@@ -81,19 +110,19 @@ export function sapisidHash(cookieHeader, origin = 'https://www.youtube.com', no
 }
 
 export function buildPlayerHeaders(client, { cookie, visitorData } = {}) {
-  const profile = DEVICE_CLIENTS[client];
-  if (!profile) throw new Error(`Unsupported device client: ${client}`);
+  const profile = MANUAL_CLIENTS[client];
+  if (!profile) throw new Error(`Unsupported manual client: ${client}`);
   const headers = {
     'Content-Type': 'application/json',
     'User-Agent': profile.userAgent,
     'X-Youtube-Client-Name': profile.clientNameId,
     'X-Youtube-Client-Version': profile.clientVersion,
-    Origin: 'https://www.youtube.com'
+    Origin: profile.origin || 'https://www.youtube.com'
   };
   if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
   if (cookie) {
     headers.Cookie = cookie;
-    const auth = sapisidHash(cookie);
+    const auth = sapisidHash(cookie, profile.origin || 'https://www.youtube.com');
     if (auth) {
       headers.Authorization = auth;
       headers['X-Goog-Authuser'] = '0';
@@ -173,7 +202,7 @@ export function normalizePlayerResponse(raw, videoId) {
   };
 }
 
-export async function fetchDevicePlayerInfo(videoId, client, {
+export async function fetchManualPlayerInfo(videoId, client, {
   cookie,
   visitorData,
   signatureTimestamp,

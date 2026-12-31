@@ -9,7 +9,7 @@ import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayabl
 import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
 import { cookieDiagnostics, truncateBody } from './diag.mjs';
 import { teeConsoleToFile } from './logfile.mjs';
-import { DEVICE_CLIENTS, fetchDevicePlayerInfo } from './player.mjs';
+import { MANUAL_CLIENTS, fetchManualPlayerInfo } from './player.mjs';
 
 // Also persist bridge logs to a file (mounted from TTMediaBot/logs on the
 // host) so they survive container recreation and can be sent with bot logs.
@@ -367,27 +367,24 @@ function formatPayload(format) {
 
 async function getPlayableInfo(context, videoId, client, poToken) {
   const { session } = context;
-  if (DEVICE_CLIENTS[client]) {
-    // Manual player request with a clean per-client context. The library
-    // patches a web session context instead, and some accounts/IPs get
-    // that refused with HTTP 400 INVALID_ARGUMENT on device clients.
-    const signatureTimestamp = session.session.player?.signature_timestamp;
-    try {
-      return await fetchDevicePlayerInfo(videoId, client, {
-        cookie: context.cookie,
-        visitorData: context.visitorData,
-        signatureTimestamp
-      });
-    } catch (error) {
-      if (!context.cookie && !context.visitorData) throw error;
-      // The logged-in session itself may be the invalid argument; one
-      // anonymous retry separates session problems from IP problems.
-      console.warn(`[youtube-bridge] ${videoId} client=${client} manual request failed with session (${error.message}); retrying anonymous`);
-      return fetchDevicePlayerInfo(videoId, client, { signatureTimestamp });
-    }
+  // Every client resolves through a manual player request with a clean
+  // per-client context. The library patches a web session context instead,
+  // and some accounts/IPs get that refused with HTTP 400 INVALID_ARGUMENT.
+  const signatureTimestamp = session.session.player?.signature_timestamp;
+  try {
+    return await fetchManualPlayerInfo(videoId, client, {
+      cookie: context.cookie,
+      visitorData: context.visitorData,
+      signatureTimestamp,
+      poToken
+    });
+  } catch (error) {
+    if (!context.cookie && !context.visitorData) throw error;
+    // The logged-in session itself may be the invalid argument; one
+    // anonymous retry separates session problems from IP problems.
+    console.warn(`[youtube-bridge] ${videoId} client=${client} manual request failed with session (${error.message}); retrying anonymous`);
+    return fetchManualPlayerInfo(videoId, client, { signatureTimestamp, poToken });
   }
-  const targetClient = client === 'YTMUSIC' ? ClientType.MWEB : client;
-  return session.getBasicInfo(videoId, { client: targetClient, po_token: poToken });
 }
 
 function playabilityDescription(info) {

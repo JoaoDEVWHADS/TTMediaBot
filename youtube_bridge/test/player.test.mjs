@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildPlayerHeaders, buildPlayerPayload, fetchDevicePlayerInfo, normalizePlayerResponse, sapisidHash } from '../player.mjs';
+import { buildPlayerHeaders, buildPlayerPayload, fetchManualPlayerInfo, normalizePlayerResponse, sapisidHash } from '../player.mjs';
 
 test('builds a clean IOS context without web fields', () => {
   const payload = buildPlayerPayload('dQw4w9WgXcQ', 'IOS', { signatureTimestamp: 12345 });
@@ -66,7 +66,7 @@ test('manual player request posts the device payload and surfaces refusal bodies
       text: async () => JSON.stringify({ playabilityStatus: { status: 'OK' }, videoDetails: {}, streamingData: { adaptiveFormats: [] } })
     };
   };
-  await fetchDevicePlayerInfo('dQw4w9WgXcQ', 'IOS', { fetchImpl: okFetch });
+  await fetchManualPlayerInfo('dQw4w9WgXcQ', 'IOS', { fetchImpl: okFetch });
   assert.match(seen.url, /youtubei\/v1\/player/);
   assert.equal(JSON.parse(seen.init.body).context.client.clientName, 'iOS');
 
@@ -76,7 +76,20 @@ test('manual player request posts the device payload and surfaces refusal bodies
     text: async () => '{"error":{"status":"INVALID_ARGUMENT"}}'
   });
   await assert.rejects(
-    fetchDevicePlayerInfo('dQw4w9WgXcQ', 'IOS', { fetchImpl: refusedFetch }),
+    fetchManualPlayerInfo('dQw4w9WgXcQ', 'IOS', { fetchImpl: refusedFetch }),
     (error) => error.info.includes('INVALID_ARGUMENT')
   );
+});
+
+test('builds clean contexts for web and TV clients too', () => {
+  const remix = buildPlayerPayload('dQw4w9WgXcQ', 'YTMUSIC', {});
+  assert.equal(remix.context.client.clientName, 'WEB_REMIX');
+  assert.ok(!('deviceModel' in remix.context.client));
+  const mweb = buildPlayerPayload('dQw4w9WgXcQ', 'MWEB', {});
+  assert.equal(mweb.context.client.clientFormFactor, 'SMALL_FORM_FACTOR');
+  const tv = buildPlayerPayload('dQw4w9WgXcQ', 'TV_EMBEDDED', {});
+  assert.equal(tv.context.client.clientScreen, 'EMBED');
+  assert.equal(tv.context.thirdParty.embedUrl, 'https://www.youtube.com');
+  assert.equal(buildPlayerHeaders('YTMUSIC', {}).Origin, 'https://music.youtube.com');
+  assert.equal(buildPlayerHeaders('TV_EMBEDDED', {})['X-Youtube-Client-Name'], '85');
 });
