@@ -330,6 +330,20 @@ function playabilityDescription(info) {
   return reason ? `${status}: ${reason}` : status;
 }
 
+// A deciphered URL can still be refused by the media host (expired, wrong
+// client binding, missing token). Probe the first bytes so a dead URL fails
+// this client and the next one gets a chance, instead of reaching the player.
+async function validateStreamUrl(url) {
+  const response = await fetch(url, {
+    headers: { Range: 'bytes=0-1023', 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(10000)
+  });
+  await response.body?.cancel().catch(() => {});
+  if (!response.ok && response.status !== 206) {
+    throw new Error(`stream URL probe returned HTTP ${response.status}`);
+  }
+}
+
 async function resolveFormat(context, videoId, requestedClient, formatOptions) {
   // Device clients still hand out direct stream URLs, while the web clients
   // increasingly answer with SABR-only formats that carry no playable URL.
@@ -377,6 +391,9 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
 
       if (!format.url) {
         throw new Error('decipher returned an empty stream URL');
+      }
+      if (!info.basic_info?.is_live) {
+        await validateStreamUrl(format.url);
       }
 
       console.log(`[youtube-bridge] resolved ${videoId} with client=${client} itag=${format.itag} elapsed_ms=${Math.round(performance.now() - clientStartedAt)}`);
