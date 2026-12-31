@@ -647,7 +647,10 @@ class Player:
         self._player.event_callback(callback_name)(callback_func)
 
     def log_handler(self, level: str, component: str, message: str) -> None:
-        logging.log(self._log_level, "{}: {}: {}".format(level, component, message))
+        # mpv warnings/errors explain why a stream never loads; keep them
+        # visible instead of burying everything below DEBUG.
+        levels = {"fatal": logging.CRITICAL, "error": logging.ERROR, "warn": logging.WARNING}
+        logging.log(levels.get(level, logging.DEBUG), "mpv {}: {}: {}".format(level, component, message.strip()))
 
     def _parse_metadata(self, metadata: Dict[str, Any]) -> str:
         stream_names = ["icy-name"]
