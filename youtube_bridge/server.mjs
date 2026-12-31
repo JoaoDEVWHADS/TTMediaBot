@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
+import { chunkRanges, isGoogleVideoUrl, parseByteRange } from './stream.mjs';
 
 const HOST = process.env.YOUTUBE_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.YOUTUBE_BRIDGE_PORT || 4417);
@@ -785,10 +786,67 @@ async function getDownloadPlan(body) {
   };
 }
 
+// Range-chunked stream proxy: fetch googlevideo media in bounded ranges
+// (the only shape it still serves) and re-serve it to the player, which
+// asks with an open-ended range and would otherwise get HTTP 403.
+async function serveStream(req, res, params) {
+  const target = Buffer.from(params.get('u') || '', 'base64url').toString('utf8');
+  if (!isGoogleVideoUrl(target)) return json(res, 400, { error: 'Invalid stream target' });
+  const userAgent = clientUserAgent(params.get('client') || '');
+  const total = Number(params.get('len')) || 0;
+  const mime = params.get('mime') || 'application/octet-stream';
+
+  const range = parseByteRange(req.headers.range, total);
+  const start = range ? range.start : 0;
+  const end = range ? range.end : total - 1;
+
+  const headers = {
+    'Content-Type': mime,
+    'Accept-Ranges': 'bytes'
+  };
+  if (total > 0) headers['Content-Length'] = String(end - start + 1);
+  if (range) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+  res.writeHead(range ? 206 : 200, headers);
+  if (req.method === 'HEAD') return res.end();
+
+  const abort = new AbortController();
+  req.on('close', () => abort.abort());
+  try {
+    const spans = total > 0 ? chunkRanges(start, end) : [{ start: 0, end: STREAM_FALLBACK_BYTES - 1 }];
+    for (const span of spans) {
+      if (res.writableEnded || abort.signal.aborted) return;
+      const upstream = await fetch(target, {
+        headers: { Range: `bytes=${span.start}-${span.end}`, 'User-Agent': userAgent },
+        signal: abort.signal
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        throw new Error(`upstream stream chunk returned HTTP ${upstream.status}`);
+      }
+      for await (const chunk of upstream.body) {
+        if (res.writableEnded || abort.signal.aborted) return;
+        if (!res.write(chunk)) {
+          await new Promise((resolve) => res.once('drain', resolve));
+        }
+      }
+    }
+    res.end();
+  } catch (error) {
+    if (!abort.signal.aborted) {
+      console.warn(`[youtube-bridge] stream proxy failed: ${error?.message || error}`);
+    }
+    res.destroy();
+  }
+}
+
+const STREAM_FALLBACK_BYTES = 512 * 1024 * 1024;
+
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
       return json(res, 200, { ok: true, version: '2' });
+    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && req.url.startsWith('/stream?')) {
+      return serveStream(req, res, new URL(req.url, 'http://bridge').searchParams);
     }
     if (req.method !== 'POST') return json(res, 404, { error: 'Not found' });
 
