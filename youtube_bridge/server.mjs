@@ -334,8 +334,8 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
   // WEB is SABR-only for many videos in 2026. MWEB still exposes classic
   // adaptive formats and is the preferred web playback client here.
   const clients = requestedClient === 'YTMUSIC'
-    ? ['YTMUSIC', 'MWEB', ClientType.TV_EMBEDDED]
-    : ['MWEB', ClientType.TV_EMBEDDED];
+    ? ['YTMUSIC', 'MWEB', 'TV_EMBEDDED']
+    : ['MWEB', 'TV_EMBEDDED'];
   const failures = [];
   const { session } = context;
 
@@ -343,7 +343,7 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
     const clientStartedAt = performance.now();
     try {
       const poStartedAt = performance.now();
-      const poToken = client === ClientType.TV_EMBEDDED
+      const poToken = client === 'TV_EMBEDDED'
         ? undefined
         : await getPoToken(videoId);
       console.log(`[youtube-bridge-timing] video=${videoId} client=${client} stage=po-token elapsed_ms=${Math.round(performance.now() - poStartedAt)} available=${Boolean(poToken)}`);
