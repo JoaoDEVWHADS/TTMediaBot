@@ -767,7 +767,7 @@ async function getDownloadPlan(body) {
       type: 'audio', quality: 'best', format: 'any'
     });
     return {
-      audio: formatPayload(audio),
+      audio: { ...formatPayload(audio), url: streamProxyUrl(audio, client) },
       client,
       http_headers: { 'User-Agent': clientUserAgent(client) }
     };
@@ -796,8 +796,8 @@ async function getDownloadPlan(body) {
   }
 
   return {
-    video: formatPayload(videoResult.format),
-    audio: formatPayload(audioResult.format),
+    video: { ...formatPayload(videoResult.format), url: streamProxyUrl(videoResult.format, videoResult.client) },
+    audio: { ...formatPayload(audioResult.format), url: streamProxyUrl(audioResult.format, audioResult.client) },
     client: `${videoResult.client}/${audioResult.client}`,
     http_headers: { 'User-Agent': clientUserAgent(audioResult.client) }
   };
