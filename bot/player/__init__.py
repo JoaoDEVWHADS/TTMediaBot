@@ -694,6 +694,31 @@ class Player:
                 f"reason={reason} track={self.track.name!r}"
             )
             return
+        if self.track.type == TrackType.Live and self.state == State.Playing:
+            # A live stream ending is a dropped connection, not the end of
+            # a song: reconnect to the same live instead of advancing to
+            # the next track. Bounded so a dead live cannot loop forever;
+            # the counter resets after a minute of stable playback.
+            now = time.monotonic()
+            attempts = getattr(self.track, "_live_reconnect_attempts", 0)
+            if now - getattr(self.track, "_live_reconnect_at", 0) > 60:
+                attempts = 0
+            if attempts < 5:
+                self.track._live_reconnect_attempts = attempts + 1
+                self.track._live_reconnect_at = now
+                try:
+                    logging.warning(
+                        "[PlaybackTiming] live_reconnect "
+                        f"attempt={attempts + 1} track={self.track.name!r}"
+                    )
+                    refreshed_url = self.track.refresh_stream()
+                    self._play(refreshed_url, save_to_recents=False)
+                    return
+                except Exception as error:
+                    logging.error(
+                        "[PlaybackTiming] live_reconnect_failed "
+                        f"track={self.track.name!r} error={error!r}"
+                    )
         if (
             reason == mpv.MpvEventEndFile.ERROR
             and self.track.service in ("yt", "ytm")
