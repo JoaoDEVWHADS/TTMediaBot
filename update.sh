@@ -77,6 +77,9 @@ header() {
 create_shared_youtube_service() {
     docker rm -f "$YOUTUBE_SERVICE_NAME" >/dev/null 2>&1 || true
     mkdir -p "${SCRIPT_DIR}/logs"
+    # The bridge runs as ttbot (uid 1000) inside the container; a root-owned
+    # logs folder would silently block the bridge log file.
+    chown 1000:1000 "${SCRIPT_DIR}/logs" 2>/dev/null || chmod 777 "${SCRIPT_DIR}/logs"
     docker create \
         --name "$YOUTUBE_SERVICE_NAME" \
         -p "127.0.0.1:4417:4417" \
