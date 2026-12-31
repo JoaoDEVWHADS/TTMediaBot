@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  formatHasPlayableUrl,
   musicItemPayload,
   normalizeSearchKey,
+  pickPlayableFormat,
   streamCacheTtlMs
 } from '../media.mjs';
 
@@ -60,4 +62,18 @@ test('caps long stream validity and rejects already unsafe URLs', () => {
   assert.equal(streamCacheTtlMs(`https://x.test/?expire=${farExpiry}`, nowMs), 3_600_000);
   assert.equal(streamCacheTtlMs(`https://x.test/?expire=${nearExpiry}`, nowMs), 0);
   assert.equal(streamCacheTtlMs('https://x.test/no-expiry', nowMs), 300_000);
+});
+
+test('picks the best format that still carries a playable URL', () => {
+  const formats = [
+    { itag: 251, bitrate: 160000, has_audio: true, has_video: false, mime_type: 'audio/webm' },
+    { itag: 140, bitrate: 128000, has_audio: true, has_video: false, mime_type: 'audio/mp4', url: 'https://x.test/140' },
+    { itag: 249, bitrate: 50000, has_audio: true, has_video: false, mime_type: 'audio/webm', signature_cipher: 's=abc' },
+    { itag: 137, bitrate: 4000000, has_audio: false, has_video: true, mime_type: 'video/mp4', url: 'https://x.test/137' }
+  ];
+
+  assert.equal(formatHasPlayableUrl(formats[0]), false);
+  assert.equal(pickPlayableFormat(formats, { type: 'audio', format: 'any' }).itag, 140);
+  assert.equal(pickPlayableFormat(formats, { type: 'video', format: 'mp4' }).itag, 137);
+  assert.equal(pickPlayableFormat([formats[0]], { type: 'audio' }), null);
 });

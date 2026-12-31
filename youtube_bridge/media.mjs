@@ -48,3 +48,27 @@ export function streamCacheTtlMs(streamUrl, nowMs = Date.now()) {
     return STREAM_CACHE_FALLBACK_TTL_MS;
   }
 }
+
+export function formatHasPlayableUrl(format) {
+  return Boolean(format?.url || format?.signature_cipher || format?.cipher);
+}
+
+// SABR-only responses list formats without any direct URL or cipher. When the
+// library pick lands on one of those, scan the adaptive formats for the best
+// one that still carries a playable URL.
+export function pickPlayableFormat(formats, formatOptions = {}) {
+  const candidates = (formats || []).filter(formatHasPlayableUrl);
+  const typed = candidates.filter((format) => {
+    if (formatOptions.type === 'audio') return format.has_audio && !format.has_video;
+    if (formatOptions.type === 'video') return format.has_video;
+    return true;
+  });
+  const pool = typed.length ? typed : candidates;
+  const container = formatOptions.format && formatOptions.format !== 'any'
+    ? pool.filter((format) => String(format.mime_type || '').includes(formatOptions.format))
+    : pool;
+  const ranked = (container.length ? container : pool)
+    .slice()
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+  return ranked[0] || null;
+}

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
-import { musicItemPayload, normalizeSearchKey, streamCacheTtlMs } from './media.mjs';
+import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
 
 const HOST = process.env.YOUTUBE_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.YOUTUBE_BRIDGE_PORT || 4417);
@@ -358,7 +358,13 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       }
 
       const formatStartedAt = performance.now();
-      const format = info.chooseFormat(formatOptions);
+      let format = info.chooseFormat(formatOptions);
+      if (!formatHasPlayableUrl(format)) {
+        format = pickPlayableFormat(info.streaming_data.adaptive_formats, formatOptions);
+      }
+      if (!format) {
+        throw new Error('only SABR formats returned (no direct stream URL)');
+      }
       console.log(`[youtube-bridge-timing] video=${videoId} client=${client} stage=choose-format elapsed_ms=${Math.round(performance.now() - formatStartedAt)} itag=${format.itag}`);
       if (!session.session.player) {
         throw new Error('YouTube player is unavailable');
