@@ -359,10 +359,11 @@ async function validateStreamUrl(url, userAgent) {
 async function resolveFormat(context, videoId, requestedClient, formatOptions) {
   // Device clients still hand out direct stream URLs, while the web clients
   // increasingly answer with SABR-only formats that carry no playable URL.
-  // Try the device clients first and keep the web clients as fallback.
+  // IOS goes first: VISIONOS currently answers LOGIN_REQUIRED (bot wall)
+  // before IOS resolves, so it only adds a failed round-trip up front.
   const clients = requestedClient === 'YTMUSIC'
-    ? ['VISIONOS', 'IOS', 'YTMUSIC', 'MWEB', 'TV_EMBEDDED']
-    : ['VISIONOS', 'IOS', 'MWEB', 'TV_EMBEDDED'];
+    ? ['IOS', 'VISIONOS', 'YTMUSIC', 'MWEB', 'TV_EMBEDDED']
+    : ['IOS', 'VISIONOS', 'MWEB', 'TV_EMBEDDED'];
   const clientsWithoutPoToken = new Set(['VISIONOS', 'IOS', 'TV_EMBEDDED']);
   const failures = [];
   const { session } = context;
