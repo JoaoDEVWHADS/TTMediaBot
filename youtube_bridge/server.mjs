@@ -9,6 +9,7 @@ import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayabl
 import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
 import { cookieDiagnostics, truncateBody } from './diag.mjs';
 import { teeConsoleToFile } from './logfile.mjs';
+import { DEVICE_CLIENTS, fetchDevicePlayerInfo } from './player.mjs';
 
 // Also persist bridge logs to a file (mounted from TTMediaBot/logs on the
 // host) so they survive container recreation and can be sent with bot logs.
@@ -222,7 +223,7 @@ async function getSession(cookieFile) {
       generate_session_locally: true,
       retrieve_player: true
     });
-    return { session };
+    return { session, cookie, visitorData: webSession.visitorData };
   })().catch((error) => {
     sessionCache.delete(key);
     throw error;
@@ -364,7 +365,27 @@ function formatPayload(format) {
   };
 }
 
-async function getPlayableInfo(session, videoId, client, poToken) {
+async function getPlayableInfo(context, videoId, client, poToken) {
+  const { session } = context;
+  if (DEVICE_CLIENTS[client]) {
+    // Manual player request with a clean per-client context. The library
+    // patches a web session context instead, and some accounts/IPs get
+    // that refused with HTTP 400 INVALID_ARGUMENT on device clients.
+    const signatureTimestamp = session.session.player?.signature_timestamp;
+    try {
+      return await fetchDevicePlayerInfo(videoId, client, {
+        cookie: context.cookie,
+        visitorData: context.visitorData,
+        signatureTimestamp
+      });
+    } catch (error) {
+      if (!context.cookie && !context.visitorData) throw error;
+      // The logged-in session itself may be the invalid argument; one
+      // anonymous retry separates session problems from IP problems.
+      console.warn(`[youtube-bridge] ${videoId} client=${client} manual request failed with session (${error.message}); retrying anonymous`);
+      return fetchDevicePlayerInfo(videoId, client, { signatureTimestamp });
+    }
+  }
   const targetClient = client === 'YTMUSIC' ? ClientType.MWEB : client;
   return session.getBasicInfo(videoId, { client: targetClient, po_token: poToken });
 }
@@ -411,7 +432,7 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       console.log(`[youtube-bridge-timing] video=${videoId} client=${client} stage=po-token elapsed_ms=${Math.round(performance.now() - poStartedAt)} available=${Boolean(poToken)}`);
 
       const playerStartedAt = performance.now();
-      const info = await getPlayableInfo(session, videoId, client, poToken);
+      const info = await getPlayableInfo(context, videoId, client, poToken);
       console.log(`[youtube-bridge-timing] video=${videoId} client=${client} stage=player elapsed_ms=${Math.round(performance.now() - playerStartedAt)} status=${info?.playability_status?.status || 'UNKNOWN'}`);
       if (!info?.streaming_data) {
         throw new Error(`no streaming data (${playabilityDescription(info)})`);
@@ -561,7 +582,7 @@ async function getInfo(body) {
   const context = await getSession(body.cookie_file);
   const client = body.client === 'YTMUSIC' ? 'YTMUSIC' : 'MWEB';
   const poToken = await getPoToken(context.poBinding || videoId);
-  const info = await getPlayableInfo(context.session, videoId, client, poToken);
+  const info = await getPlayableInfo(context, videoId, client, poToken);
   return {
     ...infoPayload(info, videoId),
     playability_status: info?.playability_status?.status || '',
