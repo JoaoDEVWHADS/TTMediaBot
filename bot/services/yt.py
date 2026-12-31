@@ -171,7 +171,7 @@ class YtService(_Service):
                 type=TrackType.Dynamic,
                 extra_info=info,
             )
-            if video_id and not getattr(self.bot.player, "is_playlist", False):
+            if video_id and not info.get("is_live") and not getattr(self.bot.player, "is_playlist", False):
                 self._fetch_autoplay_async(video_id)
             duration = (time.perf_counter() - start_time) * 1000
             logging.info(f"YT Get (Fast Dynamic) finished in {duration:.2f}ms for {title}")
@@ -195,7 +195,7 @@ class YtService(_Service):
         track_type = TrackType.Live if resolved.get("is_live") else TrackType.Default
         current_video_id = resolved.get("id") or video_id
 
-        if current_video_id and not getattr(self.bot.player, "is_playlist", False):
+        if current_video_id and not resolved.get("is_live") and not getattr(self.bot.player, "is_playlist", False):
             try:
                 remaining = len(self.bot.player.track_list) - 1 - self.bot.player.track_index
                 if remaining <= 4:
@@ -458,7 +458,7 @@ class YtService(_Service):
             if not tracks:
                 raise errors.NothingFoundError("")
             player = getattr(self.bot, "player", None)
-            if len(tracks) == 1 and not getattr(player, "is_playlist", False):
+            if len(tracks) == 1 and not entries[0].get("is_live") and not getattr(player, "is_playlist", False):
                 vid = entries[0].get("id") or entries[0].get("videoId")
                 if vid:
                     self._fetch_autoplay_async(vid)

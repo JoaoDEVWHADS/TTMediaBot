@@ -125,7 +125,7 @@ class YtmService(_Service):
                 title += f" - {uploader}"
 
             current_video_id = resolved.get("id") or video_id
-            if current_video_id and not getattr(self.bot.player, "is_playlist", False):
+            if current_video_id and not resolved.get("is_live") and not getattr(self.bot.player, "is_playlist", False):
                 try:
                     remaining = len(self.bot.player.track_list) - 1 - self.bot.player.track_index
                     if remaining <= 4:
@@ -200,7 +200,7 @@ class YtmService(_Service):
             type=TrackType.Dynamic,
             extra_info=extra_info or ({"videoId": video_id} if video_id else None),
         )
-        if video_id and not getattr(self.bot.player, "is_playlist", False):
+        if video_id and not (extra_info or {}).get("is_live") and not getattr(self.bot.player, "is_playlist", False):
             self._fetch_autoplay_async(video_id)
 
         duration = (time.perf_counter() - start_time) * 1000
@@ -263,7 +263,7 @@ class YtmService(_Service):
         logging.info(f"YTM Search (Fast) finished in {duration:.2f}ms for query: {query}")
         tracks = self._create_tracks_from_results(results)
         player = getattr(self.bot, "player", None)
-        if len(tracks) == 1 and not getattr(player, "is_playlist", False):
+        if len(tracks) == 1 and not results[0].get("is_live") and not getattr(player, "is_playlist", False):
              vid = results[0].get("videoId") or results[0].get("id")
              if vid:
                   self._fetch_autoplay_async(vid)
