@@ -7,6 +7,7 @@ import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
 import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
+import { cookieDiagnostics, truncateBody } from './diag.mjs';
 
 const HOST = process.env.YOUTUBE_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.YOUTUBE_BRIDGE_PORT || 4417);
@@ -195,7 +196,11 @@ async function getSession(cookieFile) {
 
   const contextPromise = (async () => {
     const cookie = await netscapeCookiesToHeader(cookieFile);
+    const diag = cookieDiagnostics(cookie);
     const webSession = await getWebSessionData(cookie);
+    // Names and sizes only, never values: enough to tell an oversized or
+    // incomplete cookies file apart from an IP-level bot wall.
+    console.log(`[youtube-bridge-diag] session cookie_bytes=${diag.cookieBytes} cookie_count=${diag.cookieCount} cookie_names=${diag.cookieNames.join(',') || 'none'} sapisid=${diag.hasSapisid} visitor_data=${Boolean(webSession.visitorData)} datasync_id=${Boolean(webSession.dataSyncId)}`);
     const session = await Innertube.create({
       cookie: cookie || undefined,
       user_agent: USER_AGENT,
@@ -436,8 +441,11 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       return { info, format, client };
     } catch (error) {
       const message = error?.message || String(error);
-      failures.push(`${client}: ${message}`);
-      console.warn(`[youtube-bridge] ${videoId} client=${client} failed: ${message}`);
+      // InnertubeError carries the player response body in error.info; that
+      // body holds the actual refusal reason behind a bare HTTP status.
+      const body = truncateBody(error?.info);
+      failures.push(body ? `${client}: ${message} body=${body}` : `${client}: ${message}`);
+      console.warn(`[youtube-bridge] ${videoId} client=${client} failed: ${message}${body ? ` body=${body}` : ''}`);
     }
   }
 
