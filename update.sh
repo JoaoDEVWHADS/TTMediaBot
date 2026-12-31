@@ -259,8 +259,6 @@ perform_image_rebuild() {
          echo ""
          echo -e "${YELLOW}🧹 Cleaning up unused Docker resources and system logs...${NC}"
          docker image prune -f
-         docker buildx prune -f
-         docker builder prune -f
          journalctl --vacuum-time=1d
          echo -e "${GREEN}✓ Cleanup completed!${NC}"
     else
