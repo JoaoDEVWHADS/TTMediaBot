@@ -495,10 +495,19 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
   });
 
   const metadata = infoPayload(info, videoId);
+  // A live stream is not a file: the direct format URL only carries the
+  // current few-second segment, so the player hits EOF almost immediately
+  // and the bot skips to the next track. Hand mpv the HLS manifest instead
+  // and let it follow the live segments; it must not go through the
+  // fixed-size range proxy either.
+  const hlsManifest = info.basic_info?.is_live
+    ? info.streaming_data?.hls_manifest_url
+    : null;
   return {
     ...metadata,
     ...formatPayload(format),
-    url: streamProxyUrl(format, client),
+    url: hlsManifest || streamProxyUrl(format, client),
+    is_live: Boolean(info.basic_info?.is_live),
     client,
     format: 'mp3',
     http_headers: { 'User-Agent': clientUserAgent(client) }
