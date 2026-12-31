@@ -909,18 +909,36 @@ async function serveStream(req, res, params) {
   try {
     const spans = total > 0 ? chunkRanges(start, end) : [{ start: 0, end: STREAM_FALLBACK_BYTES - 1 }];
     for (const span of spans) {
-      if (res.writableEnded || abort.signal.aborted) return;
-      const upstream = await fetch(target, {
-        headers: { Range: `bytes=${span.start}-${span.end}`, 'User-Agent': userAgent },
-        signal: abort.signal
-      });
-      if (!upstream.ok && upstream.status !== 206) {
-        throw new Error(`upstream stream chunk returned HTTP ${upstream.status}`);
-      }
-      for await (const chunk of upstream.body) {
+      // googlevideo sometimes refuses a chunk mid-stream with HTTP 403
+      // even though earlier chunks of the same URL were served; retry the
+      // same span in smaller pieces before giving up, since aborting here
+      // makes the player treat the track as finished halfway through.
+      let pending = [span];
+      while (pending.length) {
         if (res.writableEnded || abort.signal.aborted) return;
-        if (!res.write(chunk)) {
-          await new Promise((resolve) => res.once('drain', resolve));
+        const piece = pending.shift();
+        const upstream = await fetch(target, {
+          headers: { Range: `bytes=${piece.start}-${piece.end}`, 'User-Agent': userAgent },
+          signal: abort.signal
+        });
+        if (!upstream.ok && upstream.status !== 206) {
+          const size = piece.end - piece.start + 1;
+          if (upstream.status === 403 && size > 64 * 1024) {
+            const half = piece.start + Math.floor(size / 2);
+            pending = [
+              { start: piece.start, end: half - 1 },
+              { start: half, end: piece.end },
+              ...pending
+            ];
+            continue;
+          }
+          throw new Error(`upstream stream chunk returned HTTP ${upstream.status}`);
+        }
+        for await (const chunk of upstream.body) {
+          if (res.writableEnded || abort.signal.aborted) return;
+          if (!res.write(chunk)) {
+            await new Promise((resolve) => res.once('drain', resolve));
+          }
         }
       }
     }
