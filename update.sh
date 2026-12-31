@@ -76,6 +76,7 @@ header() {
 
 create_shared_youtube_service() {
     docker rm -f "$YOUTUBE_SERVICE_NAME" >/dev/null 2>&1 || true
+    mkdir -p "${SCRIPT_DIR}/logs"
     docker create \
         --name "$YOUTUBE_SERVICE_NAME" \
         -p "127.0.0.1:4417:4417" \
@@ -83,7 +84,9 @@ create_shared_youtube_service() {
         --restart always \
         -e "TTMEDIABOT_BOTS_ROOT=/bots" \
         -e "YOUTUBE_BRIDGE_HOST=0.0.0.0" \
+        -e "YOUTUBE_BRIDGE_LOG_FILE=/logs/youtube-bridge.log" \
         -v "${BOTS_ROOT}:/bots:ro" \
+        -v "${SCRIPT_DIR}/logs:/logs" \
         --entrypoint /bin/bash \
         "$BOT_IMAGE" \
         /home/ttbot/TTMediaBot/youtube_services.sh >/dev/null

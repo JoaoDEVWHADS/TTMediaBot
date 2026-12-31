@@ -8,6 +8,17 @@ import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
 import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
 import { cookieDiagnostics, truncateBody } from './diag.mjs';
+import { teeConsoleToFile } from './logfile.mjs';
+
+// Also persist bridge logs to a file (mounted from TTMediaBot/logs on the
+// host) so they survive container recreation and can be sent with bot logs.
+if (process.env.YOUTUBE_BRIDGE_LOG_FILE) {
+  try {
+    teeConsoleToFile(process.env.YOUTUBE_BRIDGE_LOG_FILE);
+  } catch (error) {
+    console.warn(`[youtube-bridge] Could not open log file: ${error.message}`);
+  }
+}
 
 const HOST = process.env.YOUTUBE_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.YOUTUBE_BRIDGE_PORT || 4417);
