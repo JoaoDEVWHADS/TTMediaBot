@@ -371,20 +371,30 @@ async function getPlayableInfo(context, videoId, client, poToken) {
   // per-client context. The library patches a web session context instead,
   // and some accounts/IPs get that refused with HTTP 400 INVALID_ARGUMENT.
   const signatureTimestamp = session.session.player?.signature_timestamp;
-  try {
-    return await fetchManualPlayerInfo(videoId, client, {
-      cookie: context.cookie,
-      visitorData: context.visitorData,
-      signatureTimestamp,
-      poToken
-    });
-  } catch (error) {
-    if (!context.cookie && !context.visitorData) throw error;
-    // The logged-in session itself may be the invalid argument; one
-    // anonymous retry separates session problems from IP problems.
-    console.warn(`[youtube-bridge] ${videoId} client=${client} manual request failed with session (${error.message}); retrying anonymous`);
-    return fetchManualPlayerInfo(videoId, client, { signatureTimestamp, poToken });
+  const attempts = [{ cookie: context.cookie, visitorData: context.visitorData }];
+  if (context.cookie && context.visitorData) {
+    // A web session's visitor data can be the invalid argument on device
+    // clients; the account cookie alone still proves the login.
+    attempts.push({ cookie: context.cookie });
   }
+  if (context.cookie || context.visitorData) attempts.push({});
+  let lastError;
+  for (const [index, attempt] of attempts.entries()) {
+    try {
+      return await fetchManualPlayerInfo(videoId, client, {
+        ...attempt,
+        signatureTimestamp,
+        poToken
+      });
+    } catch (error) {
+      lastError = error;
+      if (index + 1 < attempts.length) {
+        const body = error.info ? ` body=${String(error.info).replace(/\s+/g, ' ').slice(0, 300)}` : '';
+        console.warn(`[youtube-bridge] ${videoId} client=${client} manual attempt ${index + 1}/${attempts.length} failed (${error.message})${body}; retrying with less session data`);
+      }
+    }
+  }
+  throw lastError;
 }
 
 function playabilityDescription(info) {
