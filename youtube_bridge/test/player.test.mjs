@@ -87,9 +87,9 @@ test('builds clean contexts for web and TV clients too', () => {
   assert.ok(!('deviceModel' in remix.context.client));
   const mweb = buildPlayerPayload('dQw4w9WgXcQ', 'MWEB', {});
   assert.equal(mweb.context.client.clientFormFactor, 'SMALL_FORM_FACTOR');
-  const tv = buildPlayerPayload('dQw4w9WgXcQ', 'TV_EMBEDDED', {});
-  assert.equal(tv.context.client.clientScreen, 'EMBED');
-  assert.equal(tv.context.thirdParty.embedUrl, 'https://www.youtube.com');
+  const tv = buildPlayerPayload('dQw4w9WgXcQ', 'TV', {});
+  assert.equal(tv.context.client.clientName, 'TVHTML5');
+  assert.ok(!('thirdParty' in tv.context));
   assert.equal(buildPlayerHeaders('YTMUSIC', {}).Origin, 'https://music.youtube.com');
-  assert.equal(buildPlayerHeaders('TV_EMBEDDED', {})['X-Youtube-Client-Name'], '85');
+  assert.equal(buildPlayerHeaders('TV', {})['X-Youtube-Client-Name'], '7');
 });

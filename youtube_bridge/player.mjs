@@ -49,13 +49,14 @@ export const MANUAL_CLIENTS = {
     origin: 'https://music.youtube.com',
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
   },
-  TV_EMBEDDED: {
-    clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-    clientNameId: '85',
-    clientVersion: '2.0',
+  // TVHTML5_SIMPLY_EMBEDDED_PLAYER only answers the official embedded
+  // player (403 PERMISSION_DENIED for manual requests), so the TV slot
+  // uses the real TV client, which answers with a PO token.
+  TV: {
+    clientName: 'TVHTML5',
+    clientNameId: '7',
+    clientVersion: '7.20260311.12.00',
     platform: 'TV',
-    clientScreen: 'EMBED',
-    thirdParty: { embedUrl: 'https://www.youtube.com' },
     userAgent: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version'
   }
 };
