@@ -917,10 +917,19 @@ async function serveStream(req, res, params) {
       while (pending.length) {
         if (res.writableEnded || abort.signal.aborted) return;
         const piece = pending.shift();
-        const upstream = await fetch(target, {
+        let upstream = await fetch(target, {
           headers: { Range: `bytes=${piece.start}-${piece.end}`, 'User-Agent': userAgent },
           signal: abort.signal
         });
+        if (upstream.status === 403) {
+          // Some URLs only serve later chunks when the range travels in
+          // the query string instead of the Range header.
+          const separator = target.includes('?') ? '&' : '?';
+          upstream = await fetch(`${target}${separator}range=${piece.start}-${piece.end}`, {
+            headers: { 'User-Agent': userAgent },
+            signal: abort.signal
+          });
+        }
         if (!upstream.ok && upstream.status !== 206) {
           const size = piece.end - piece.start + 1;
           if (upstream.status === 403 && size > 64 * 1024) {
