@@ -331,11 +331,13 @@ function playabilityDescription(info) {
 }
 
 async function resolveFormat(context, videoId, requestedClient, formatOptions) {
-  // WEB is SABR-only for many videos in 2026. MWEB still exposes classic
-  // adaptive formats and is the preferred web playback client here.
+  // Device clients still hand out direct stream URLs, while the web clients
+  // increasingly answer with SABR-only formats that carry no playable URL.
+  // Try the device clients first and keep the web clients as fallback.
   const clients = requestedClient === 'YTMUSIC'
-    ? ['YTMUSIC', 'MWEB', 'TV_EMBEDDED']
-    : ['MWEB', 'TV_EMBEDDED'];
+    ? ['VISIONOS', 'IOS', 'YTMUSIC', 'MWEB', 'TV_EMBEDDED']
+    : ['VISIONOS', 'IOS', 'MWEB', 'TV_EMBEDDED'];
+  const clientsWithoutPoToken = new Set(['VISIONOS', 'IOS', 'TV_EMBEDDED']);
   const failures = [];
   const { session } = context;
 
@@ -343,7 +345,7 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
     const clientStartedAt = performance.now();
     try {
       const poStartedAt = performance.now();
-      const poToken = client === 'TV_EMBEDDED'
+      const poToken = clientsWithoutPoToken.has(client)
         ? undefined
         : await getPoToken(videoId);
       console.log(`[youtube-bridge-timing] video=${videoId} client=${client} stage=po-token elapsed_ms=${Math.round(performance.now() - poStartedAt)} available=${Boolean(poToken)}`);
