@@ -32,6 +32,18 @@ export const MANUAL_CLIENTS = {
     platform: 'MOBILE',
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
   },
+  ANDROID: {
+    clientName: 'ANDROID',
+    clientNameId: '3',
+    clientVersion: '21.03.36',
+    deviceMake: 'Samsung',
+    deviceModel: 'SM-S908E',
+    osName: 'Android',
+    osVersion: '16',
+    platform: 'MOBILE',
+    androidSdkVersion: 36,
+    userAgent: 'com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip'
+  },
   MWEB: {
     clientName: 'MWEB',
     clientNameId: '2',
@@ -77,6 +89,7 @@ export function buildPlayerPayload(videoId, client, { visitorData, signatureTime
         ...(profile.osName ? { osName: profile.osName } : {}),
         ...(profile.osVersion ? { osVersion: profile.osVersion } : {}),
         platform: profile.platform,
+        ...(profile.androidSdkVersion ? { androidSdkVersion: profile.androidSdkVersion } : {}),
         ...(profile.clientFormFactor ? { clientFormFactor: profile.clientFormFactor } : {}),
         ...(profile.clientScreen ? { clientScreen: profile.clientScreen } : {}),
         hl: 'en',

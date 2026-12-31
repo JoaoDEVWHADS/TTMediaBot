@@ -423,9 +423,9 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
   // IOS goes first: VISIONOS currently answers LOGIN_REQUIRED (bot wall)
   // before IOS resolves, so it only adds a failed round-trip up front.
   const clients = requestedClient === 'YTMUSIC'
-    ? ['IOS', 'VISIONOS', 'YTMUSIC', 'MWEB', 'TV']
-    : ['IOS', 'VISIONOS', 'MWEB', 'TV'];
-  const clientsWithoutPoToken = new Set(['VISIONOS', 'IOS']);
+    ? ['IOS', 'VISIONOS', 'ANDROID', 'YTMUSIC', 'MWEB', 'TV']
+    : ['IOS', 'VISIONOS', 'ANDROID', 'MWEB', 'TV'];
+  const clientsWithoutPoToken = new Set(['VISIONOS', 'IOS', 'ANDROID']);
   const failures = [];
   const { session } = context;
 
