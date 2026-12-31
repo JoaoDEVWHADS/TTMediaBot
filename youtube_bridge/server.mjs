@@ -14,6 +14,18 @@ const BOTS_ROOT = path.resolve(process.env.TTMEDIABOT_BOTS_ROOT || '/bots');
 const USER_AGENT = process.env.YOUTUBE_BRIDGE_USER_AGENT ||
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1';
 
+// A stream URL is issued for the client that resolved it, and the media host
+// may refuse it when the downloader presents a different identity. Hand the
+// player the resolving client's own User-Agent (matching YouTube.js).
+const CLIENT_USER_AGENTS = {
+  IOS: 'com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)',
+  VISIONOS: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+};
+
+function clientUserAgent(client) {
+  return CLIENT_USER_AGENTS[client] || USER_AGENT;
+}
+
 // YouTube.js 18 requires an evaluator to decipher player signatures/nsig.
 Platform.shim.eval = async (data) => new Function(data.output)();
 
@@ -333,9 +345,9 @@ function playabilityDescription(info) {
 // A deciphered URL can still be refused by the media host (expired, wrong
 // client binding, missing token). Probe the first bytes so a dead URL fails
 // this client and the next one gets a chance, instead of reaching the player.
-async function validateStreamUrl(url) {
+async function validateStreamUrl(url, userAgent) {
   const response = await fetch(url, {
-    headers: { Range: 'bytes=0-1023', 'User-Agent': USER_AGENT },
+    headers: { Range: 'bytes=0-1023', 'User-Agent': userAgent },
     signal: AbortSignal.timeout(10000)
   });
   await response.body?.cancel().catch(() => {});
@@ -393,7 +405,7 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
         throw new Error('decipher returned an empty stream URL');
       }
       if (!info.basic_info?.is_live) {
-        await validateStreamUrl(format.url);
+        await validateStreamUrl(format.url, clientUserAgent(client));
       }
 
       console.log(`[youtube-bridge] resolved ${videoId} with client=${client} itag=${format.itag} elapsed_ms=${Math.round(performance.now() - clientStartedAt)}`);
@@ -470,7 +482,7 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
     ...formatPayload(format),
     client,
     format: 'mp3',
-    http_headers: { 'User-Agent': USER_AGENT }
+    http_headers: { 'User-Agent': clientUserAgent(client) }
   };
 }
 
@@ -738,7 +750,7 @@ async function getDownloadPlan(body) {
     return {
       audio: formatPayload(audio),
       client,
-      http_headers: { 'User-Agent': USER_AGENT }
+      http_headers: { 'User-Agent': clientUserAgent(client) }
     };
   }
 
@@ -768,7 +780,7 @@ async function getDownloadPlan(body) {
     video: formatPayload(videoResult.format),
     audio: formatPayload(audioResult.format),
     client: `${videoResult.client}/${audioResult.client}`,
-    http_headers: { 'User-Agent': USER_AGENT }
+    http_headers: { 'User-Agent': clientUserAgent(audioResult.client) }
   };
 }
 
