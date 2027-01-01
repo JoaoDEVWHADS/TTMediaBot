@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
-import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
+import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, parseContentRangeTotal, pickHlsAudioVariant } from './stream.mjs';
 import { cookieDiagnostics, truncateBody } from './diag.mjs';
 import { teeConsoleToFile } from './logfile.mjs';
 import { MANUAL_CLIENTS, fetchManualPlayerInfo } from './player.mjs';
@@ -409,22 +409,47 @@ function playabilityDescription(info) {
 // Signed-out adaptive URLs also pass the first probe and then refuse every
 // chunk past ~1 MiB, which the player reads as the end of the track, so a
 // second probe past that cap is part of validation for longer files.
+// Returns the file's total size when the probes reveal it. Some formats
+// (the muxed itag 18 fallback) arrive without content_length, and the
+// stream proxy needs the real total: with len empty it cannot honor the
+// player's seek ranges, so mpv never reaches the MP4 moov atom at the end
+// of the file and loops on Seek failed in silence.
 async function validateStreamUrl(url, userAgent, contentLength) {
-  const probes = ['bytes=0-1023'];
   const capProbeStart = 1536 * 1024;
-  if (!contentLength || Number(contentLength) > capProbeStart + 1024) {
-    probes.push(`bytes=${capProbeStart}-${capProbeStart + 1023}`);
-  }
-  for (const range of probes) {
+  const probe = async (range) => {
     const response = await fetch(url, {
       headers: { Range: range, 'User-Agent': userAgent },
       signal: AbortSignal.timeout(10000)
     });
     await response.body?.cancel().catch(() => {});
+    return response;
+  };
+
+  const first = await probe('bytes=0-1023');
+  if (!first.ok && first.status !== 206) {
+    throw new Error(`stream URL probe bytes=0-1023 returned HTTP ${first.status}`);
+  }
+  const total = parseContentRangeTotal(first.headers.get('content-range')) ||
+    Number(contentLength) || 0;
+
+  // Only probe past the signed-out cap when the file is actually longer
+  // than the probe point; a shorter file would answer 416 and be rejected
+  // for being short, not for being capped.
+  if (!total || total > capProbeStart + 1024) {
+    const range = `bytes=${capProbeStart}-${capProbeStart + 1023}`;
+    const response = await probe(range);
+    if (response.status === 416) {
+      // Range past the end of a short file whose size the first probe did
+      // not reveal; the 416 carries the real total.
+      const shortTotal = parseContentRangeTotal(response.headers.get('content-range'));
+      if (shortTotal > 0 && shortTotal <= capProbeStart) return shortTotal;
+    }
     if (!response.ok && response.status !== 206) {
       throw new Error(`stream URL probe ${range} returned HTTP ${response.status}`);
     }
+    return parseContentRangeTotal(response.headers.get('content-range')) || total;
   }
+  return total;
 }
 
 async function resolveFormat(context, videoId, requestedClient, formatOptions) {
@@ -484,7 +509,8 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       }
       if (!isLive) {
         try {
-          await validateStreamUrl(format.url, clientUserAgent(client), format.content_length);
+          const probedLength = await validateStreamUrl(format.url, clientUserAgent(client), format.content_length);
+          if (probedLength > 0 && !format.content_length) format.content_length = probedLength;
         } catch (probeError) {
           // Adaptive audio can be capped at ~1 MiB for signed-out
           // sessions while the muxed progressive format (itag 18) is
@@ -495,7 +521,8 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
           if (!muxed) throw probeError;
           console.warn(`[youtube-bridge] ${videoId} client=${client} itag=${format.itag} failed probe (${probeError.message}); falling back to muxed itag=${muxed.itag}`);
           muxed.url = await muxed.decipher(session.session.player);
-          await validateStreamUrl(muxed.url, clientUserAgent(client), muxed.content_length);
+          const muxedLength = await validateStreamUrl(muxed.url, clientUserAgent(client), muxed.content_length);
+          if (muxedLength > 0 && !muxed.content_length) muxed.content_length = muxedLength;
           format = muxed;
         }
       }

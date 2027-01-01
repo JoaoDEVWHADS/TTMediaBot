@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from '../stream.mjs';
+import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, parseContentRangeTotal, pickHlsAudioVariant } from '../stream.mjs';
 
 test('parses bounded, open-ended and suffix ranges', () => {
   assert.deepEqual(parseByteRange('bytes=0-1023', 5000), { start: 0, end: 1023 });
@@ -79,4 +79,12 @@ test('decipherHlsManifestUrl falls back to plain decipher without an /n/ segment
 test('decipherHlsManifestUrl keeps the URL when deciphering changes nothing', async () => {
   const variant = 'https://manifest.googlevideo.com/api/manifest/hls_variant/n/abc/playlist/index.m3u8';
   assert.equal(await decipherHlsManifestUrl(variant, async (url) => url), variant);
+});
+
+test('parseContentRangeTotal reads the total from 206 and 416 headers', () => {
+  assert.equal(parseContentRangeTotal('bytes 0-1023/123456'), 123456);
+  assert.equal(parseContentRangeTotal('bytes */7890'), 7890);
+  assert.equal(parseContentRangeTotal('bytes 0-1023/*'), 0);
+  assert.equal(parseContentRangeTotal(null), 0);
+  assert.equal(parseContentRangeTotal(''), 0);
 });

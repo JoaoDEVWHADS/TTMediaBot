@@ -104,3 +104,10 @@ export async function decipherHlsManifestUrl(manifestUrl, decipher) {
   }
   return manifestUrl;
 }
+
+// Total size from a Content-Range header: "bytes 0-1023/123456" on a 206,
+// or "bytes */123456" on a 416. Returns 0 when there is no usable total.
+export function parseContentRangeTotal(header) {
+  const match = /\/(\d+)\s*$/.exec(String(header || '').trim());
+  return match ? Number(match[1]) : 0;
+}
