@@ -58,6 +58,7 @@ export function isGoogleVideoUrl(value) {
 export function pickHlsAudioVariant(manifestText, manifestUrl) {
   const lines = String(manifestText || '').split(/\r?\n/);
   let best = null;
+  let lightestMuxed = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/.test(line)) {
@@ -73,7 +74,13 @@ export function pickHlsAudioVariant(manifestText, manifestUrl) {
       if (audioOnly && (!best || bandwidth > best.bandwidth)) {
         best = { uri, bandwidth };
       }
+      // Many live radios only offer muxed variants; remember the lightest
+      // one so the player still gets a single rendition playlist.
+      if (!audioOnly && /mp4a/.test(codecs) && (!lightestMuxed || bandwidth < lightestMuxed.bandwidth)) {
+        lightestMuxed = { uri, bandwidth };
+      }
     }
   }
-  return best ? new URL(best.uri, manifestUrl).toString() : null;
+  const chosen = best || lightestMuxed;
+  return chosen ? new URL(chosen.uri, manifestUrl).toString() : null;
 }

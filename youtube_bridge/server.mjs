@@ -476,7 +476,7 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
       if (!format.url) {
         throw new Error('decipher returned an empty stream URL');
       }
-      const isLive = Boolean(info.basic_info?.is_live || info.basic_info?.is_live_content);
+      const isLive = Boolean(info.basic_info?.is_live);
       if (isLive && !info.streaming_data?.hls_manifest_url) {
         // Without the HLS manifest this client only offers a few-second
         // segment; fail it so the next client can provide the manifest.
@@ -577,7 +577,7 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
   // and the bot skips to the next track. Hand mpv the HLS manifest instead
   // and let it follow the live segments; it must not go through the
   // fixed-size range proxy either.
-  const isLive = Boolean(info.basic_info?.is_live || info.basic_info?.is_live_content);
+  const isLive = Boolean(info.basic_info?.is_live);
   let hlsManifest = isLive ? info.streaming_data?.hls_manifest_url : null;
   if (hlsManifest) {
     // mpv stalls probing the master playlist's muxed variants; resolve the
@@ -590,7 +590,19 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
       if (response.ok) {
         const audioVariant = pickHlsAudioVariant(await response.text(), hlsManifest);
         console.log(`[youtube-bridge] live ${videoId} hls audio variant=${Boolean(audioVariant)}`);
-        if (audioVariant) hlsManifest = audioVariant;
+        if (audioVariant) {
+          hlsManifest = audioVariant;
+          // The variant URL carries an /n/ segment the media host refuses
+          // until it is deciphered, same as a format URL's nsig.
+          try {
+            const session = (await getSession(body.cookie_file)).session;
+            if (session.session.player) {
+              hlsManifest = await session.session.player.decipher(hlsManifest);
+            }
+          } catch (error) {
+            console.warn(`[youtube-bridge] live ${videoId} hls decipher failed: ${error?.message || error}`);
+          }
+        }
       }
     } catch (error) {
       console.warn(`[youtube-bridge] live ${videoId} hls manifest fetch failed: ${error?.message || error}`);
