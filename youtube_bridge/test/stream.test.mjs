@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from '../stream.mjs';
+import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from '../stream.mjs';
 
 test('parses bounded, open-ended and suffix ranges', () => {
   assert.deepEqual(parseByteRange('bytes=0-1023', 5000), { start: 0, end: 1023 });
@@ -47,4 +47,36 @@ test('pickHlsAudioVariant selects the audio-only rendition', () => {
     'https://manifest.googlevideo.com/api/manifest/hls_variant/itag/140/playlist/index.m3u8'
   );
   assert.equal(pickHlsAudioVariant('#EXTM3U\n', 'https://x.test/m.m3u8'), null);
+});
+
+test('decipherHlsManifestUrl deciphers the /n/ path segment of a live variant', async () => {
+  const variant = 'https://manifest.googlevideo.com/api/manifest/hls_variant/n/RK5x1wTy6uSXBUho/itag/140/playlist/index.m3u8';
+  const seen = [];
+  // Mimic YouTube.js Player.decipher: only an ?n= query parameter is
+  // transformed; a path segment is returned untouched.
+  const decipher = async (url) => {
+    seen.push(url);
+    const parsed = new URL(url);
+    const n = parsed.searchParams.get('n');
+    if (n) parsed.searchParams.set('n', `dec-${n}`);
+    return parsed.toString();
+  };
+  assert.equal(
+    await decipherHlsManifestUrl(variant, decipher),
+    'https://manifest.googlevideo.com/api/manifest/hls_variant/n/dec-RK5x1wTy6uSXBUho/itag/140/playlist/index.m3u8'
+  );
+  assert.deepEqual(seen, ['https://example.com/?n=RK5x1wTy6uSXBUho']);
+});
+
+test('decipherHlsManifestUrl falls back to plain decipher without an /n/ segment', async () => {
+  const url = 'https://manifest.googlevideo.com/api/manifest/hls_variant/itag/140/playlist/index.m3u8?n=abc';
+  assert.equal(
+    await decipherHlsManifestUrl(url, async (value) => value.replace('n=abc', 'n=xyz')),
+    'https://manifest.googlevideo.com/api/manifest/hls_variant/itag/140/playlist/index.m3u8?n=xyz'
+  );
+});
+
+test('decipherHlsManifestUrl keeps the URL when deciphering changes nothing', async () => {
+  const variant = 'https://manifest.googlevideo.com/api/manifest/hls_variant/n/abc/playlist/index.m3u8';
+  assert.equal(await decipherHlsManifestUrl(variant, async (url) => url), variant);
 });

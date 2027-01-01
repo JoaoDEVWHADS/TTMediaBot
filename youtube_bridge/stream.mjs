@@ -84,3 +84,23 @@ export function pickHlsAudioVariant(manifestText, manifestUrl) {
   const chosen = best || lightestMuxed;
   return chosen ? new URL(chosen.uri, manifestUrl).toString() : null;
 }
+
+// Decipher the nsig in a live HLS variant URL. Unlike format URLs, which
+// carry it as an ?n= query parameter, HLS variant URLs carry it in the path
+// as /n/<value>/, and YouTube.js Player.decipher only transforms the query
+// parameter: handed the variant URL as-is it finds no n and returns the URL
+// unchanged, so the media host refuses every HLS segment with HTTP 403 and
+// the player skips them forever in silence. Extract the path segment,
+// decipher it through a dummy ?n= URL, and write the result back in place.
+export async function decipherHlsManifestUrl(manifestUrl, decipher) {
+  const match = /\/n\/([^/]+)\//.exec(manifestUrl);
+  if (!match) {
+    return decipher(manifestUrl);
+  }
+  const deciphered = await decipher(`https://example.com/?n=${encodeURIComponent(match[1])}`);
+  const decN = new URL(deciphered).searchParams.get('n');
+  if (decN && decN !== match[1]) {
+    return manifestUrl.replace(`/n/${match[1]}/`, () => `/n/${decN}/`);
+  }
+  return manifestUrl;
+}

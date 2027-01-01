@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 import { ClientType, Innertube, UniversalCache, Platform } from 'youtubei.js';
 import { ExpiringLruCache } from './cache.mjs';
 import { formatHasPlayableUrl, musicItemPayload, normalizeSearchKey, pickPlayableFormat, streamCacheTtlMs } from './media.mjs';
-import { chunkRanges, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
+import { chunkRanges, decipherHlsManifestUrl, isGoogleVideoUrl, parseByteRange, pickHlsAudioVariant } from './stream.mjs';
 import { cookieDiagnostics, truncateBody } from './diag.mjs';
 import { teeConsoleToFile } from './logfile.mjs';
 import { MANUAL_CLIENTS, fetchManualPlayerInfo } from './player.mjs';
@@ -592,12 +592,17 @@ async function resolveTrackUncached(body, videoId, requestedClient) {
         console.log(`[youtube-bridge] live ${videoId} hls audio variant=${Boolean(audioVariant)}`);
         if (audioVariant) {
           hlsManifest = audioVariant;
-          // The variant URL carries an /n/ segment the media host refuses
-          // until it is deciphered, same as a format URL's nsig.
+          // The variant URL carries its nsig as an /n/ path segment, which
+          // the media host refuses until it is deciphered; Player.decipher
+          // alone only transforms an ?n= query parameter and would hand the
+          // URL back unchanged, so go through the HLS-aware helper.
           try {
             const session = (await getSession(body.cookie_file)).session;
             if (session.session.player) {
-              hlsManifest = await session.session.player.decipher(hlsManifest);
+              hlsManifest = await decipherHlsManifestUrl(
+                hlsManifest,
+                (url) => session.session.player.decipher(url)
+              );
             }
           } catch (error) {
             console.warn(`[youtube-bridge] live ${videoId} hls decipher failed: ${error?.message || error}`);
