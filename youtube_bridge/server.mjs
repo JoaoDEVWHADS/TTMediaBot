@@ -406,14 +406,24 @@ function playabilityDescription(info) {
 // A deciphered URL can still be refused by the media host (expired, wrong
 // client binding, missing token). Probe the first bytes so a dead URL fails
 // this client and the next one gets a chance, instead of reaching the player.
-async function validateStreamUrl(url, userAgent) {
-  const response = await fetch(url, {
-    headers: { Range: 'bytes=0-1023', 'User-Agent': userAgent },
-    signal: AbortSignal.timeout(10000)
-  });
-  await response.body?.cancel().catch(() => {});
-  if (!response.ok && response.status !== 206) {
-    throw new Error(`stream URL probe returned HTTP ${response.status}`);
+// Signed-out adaptive URLs also pass the first probe and then refuse every
+// chunk past ~1 MiB, which the player reads as the end of the track, so a
+// second probe past that cap is part of validation for longer files.
+async function validateStreamUrl(url, userAgent, contentLength) {
+  const probes = ['bytes=0-1023'];
+  const capProbeStart = 1536 * 1024;
+  if (!contentLength || Number(contentLength) > capProbeStart + 1024) {
+    probes.push(`bytes=${capProbeStart}-${capProbeStart + 1023}`);
+  }
+  for (const range of probes) {
+    const response = await fetch(url, {
+      headers: { Range: range, 'User-Agent': userAgent },
+      signal: AbortSignal.timeout(10000)
+    });
+    await response.body?.cancel().catch(() => {});
+    if (!response.ok && response.status !== 206) {
+      throw new Error(`stream URL probe ${range} returned HTTP ${response.status}`);
+    }
   }
 }
 
@@ -473,7 +483,21 @@ async function resolveFormat(context, videoId, requestedClient, formatOptions) {
         throw new Error('live stream without HLS manifest');
       }
       if (!isLive) {
-        await validateStreamUrl(format.url, clientUserAgent(client));
+        try {
+          await validateStreamUrl(format.url, clientUserAgent(client), format.content_length);
+        } catch (probeError) {
+          // Adaptive audio can be capped at ~1 MiB for signed-out
+          // sessions while the muxed progressive format (itag 18) is
+          // served whole; fall back to it before failing the client.
+          const muxed = (info.streaming_data.formats || [])
+            .filter((candidate) => candidate.itag !== format.itag && formatHasPlayableUrl(candidate))
+            .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+          if (!muxed) throw probeError;
+          console.warn(`[youtube-bridge] ${videoId} client=${client} itag=${format.itag} failed probe (${probeError.message}); falling back to muxed itag=${muxed.itag}`);
+          muxed.url = await muxed.decipher(session.session.player);
+          await validateStreamUrl(muxed.url, clientUserAgent(client), muxed.content_length);
+          format = muxed;
+        }
       }
 
       console.log(`[youtube-bridge] resolved ${videoId} with client=${client} itag=${format.itag} live=${isLive} hls=${Boolean(info.streaming_data?.hls_manifest_url)} elapsed_ms=${Math.round(performance.now() - clientStartedAt)}`);
